@@ -235,7 +235,7 @@ create a clean worktree from HEAD when available.
 
 Available providers:
 
-- **OpenCode** (the default): your installed `opencode` 2.2.x or 2.3.x, with your own login and
+- **OpenCode** (the default): your installed `opencode` 2.2.x, 2.3.x or 2.4.x, with your own login and
   config. The app runs one `opencode serve` on a free localhost port with a generated
   password, started with the first thread that needs it and stopped 5 minutes after
   the last one closes (and with the app). Each thread is an OpenCode session in the

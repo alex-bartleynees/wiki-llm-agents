@@ -14,15 +14,17 @@ import { INSTRUCTIONS_KEY } from "./instructions.js";
  * The OpenCode releases the pinned client is checked against (live tests), by
  * `major.minor`; anything else is reported as unsupported before a turn can fail on it.
  */
-export const SUPPORTED_VERSIONS: ReadonlyArray<string> = ["2.2", "2.3"];
+export const SUPPORTED_VERSIONS: ReadonlyArray<string> = ["2.2", "2.3", "2.4"];
 
 export const isSupportedVersion = (version: string) => {
   const [major, minor] = version.replace(/^v/, "").split(".");
   return SUPPORTED_VERSIONS.includes(`${major}.${minor}`);
 };
 
-/** `2.2.x or 2.3.x`, for the reason a provider is unavailable. */
-export const supportedVersionsText = () => SUPPORTED_VERSIONS.map((version) => `${version}.x`).join(" or ");
+export const supportedVersionsText = () => {
+  const versions = SUPPORTED_VERSIONS.map((version) => `${version}.x`);
+  return versions.length === 1 ? versions[0] : `${versions.slice(0, -1).join(", ")} or ${versions.at(-1)}`;
+};
 
 // Filter on the server before the pinned protocol decoder sees newer event types.
 const eventApi = HttpApi.make("opencode-events").add(EventGroup);
