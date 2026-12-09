@@ -17,7 +17,7 @@ export const draftInstructions = Effect.fn("draftInstructions")(function* (reque
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "wiki-agent-draft-" });
     if (model !== null) {
       if (!adapter.capabilities.models) return yield* new DraftModelUnavailable();
-      const available = yield* (adapter.listCompletionModels ?? adapter.listModels)(cwd);
+      const available = yield* (adapter.listCompletionModels?.(cwd) ?? adapter.listModels(cwd, model));
       if (!available.models.some((entry) => entry.id === model)) return yield* new DraftModelUnavailable();
     }
     const result = yield* complete(adapter, { cwd, model, system: SYSTEM, purpose: "draft-instructions", prompt: JSON.stringify(inputs) });

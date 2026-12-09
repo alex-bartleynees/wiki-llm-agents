@@ -4,7 +4,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { DEFAULT_AUTONOMY } from "@wiki-agents/contracts/agents/model";
 import type { ProviderStatus } from "@wiki-agents/contracts/providers/model";
 import { isSubagentActive, type RequestAnswer, type SubagentReport } from "@wiki-agents/contracts/threads/model";
-import { type Cause, Duration, Effect, Exit, FileSystem, Option, PubSub, Queue, RcRef, Scope, Stream } from "effect";
+import { type Cause, Clock, Duration, Effect, Exit, FileSystem, Option, PubSub, Queue, RcRef, Scope, Stream } from "effect";
 import { pathsWithinRoots } from "../../../shared/vault/path-scope.js";
 import { revisedEntryName } from "../../mcp/thread-mcp-registration.js";
 import {
@@ -127,6 +127,21 @@ const modelsUpdatedOrAfter = (subscription: PubSub.Subscription<OpenCodeSignal>,
     Effect.timeoutOption(wait),
     Effect.map((updated) => Option.getOrElse(updated, () => true)),
   );
+
+export const MODELS_LOADING_LIMIT = Duration.seconds(10);
+const MODELS_RECHECK = Duration.seconds(1);
+
+const loadedModels = (api: OpenCodeApi, cwd: string, expectedModel: string | undefined) =>
+  Effect.gen(function* () {
+    const subscription = yield* api.subscribe;
+    const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(MODELS_LOADING_LIMIT);
+    while (true) {
+      const [models, defaultModel] = yield* Effect.all([api.listModels(cwd), api.defaultModel(cwd)], { concurrency: 2 });
+      const loaded = models.length > 0 && (expectedModel === undefined || models.some((model) => model.id === expectedModel));
+      if (loaded || (yield* Clock.currentTimeMillis) >= deadline) return { models, defaultModel };
+      yield* modelsUpdatedOrAfter(subscription, MODELS_RECHECK);
+    }
+  });
 
 /**
  * The OpenCode server a session uses: the shared one, held in the session's scope,
@@ -931,14 +946,8 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           return made.session;
         }),
       status,
-      listModels: (cwd) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const api = yield* live;
-            const [models, defaultModel] = yield* Effect.all([api.listModels(cwd), api.defaultModel(cwd)], { concurrency: 2 });
-            return { models, defaultModel };
-          }),
-        ).pipe(Effect.mapError(toProviderError)),
+      listModels: (cwd, expectedModel) =>
+        Effect.scoped(Effect.flatMap(live, (api) => loadedModels(api, cwd, expectedModel))).pipe(Effect.mapError(toProviderError)),
     };
     return adapter;
   });

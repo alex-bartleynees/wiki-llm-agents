@@ -218,7 +218,7 @@ export interface ProviderAdapter {
   /** Whether turns can run: installed, a supported version, and it starts. Opens no session. */
   readonly status: Effect.Effect<ProviderStatus>;
   /** Models offered in `cwd`; none when `capabilities.models` is false. */
-  readonly listModels: (cwd: string) => Effect.Effect<ModelList, ProviderError>;
+  readonly listModels: (cwd: string, expectedModel?: string) => Effect.Effect<ModelList, ProviderError>;
   readonly listCompletionModels?: (cwd: string) => Effect.Effect<ModelList, ProviderError>;
   /**
    * A one-shot call without tools or a saved conversation, where the provider has a

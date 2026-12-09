@@ -59,6 +59,7 @@ export interface PlayOptions {
   readonly continues?: boolean;
   /** What `listModels` answers instead of `FAKE_MODELS`. */
   readonly models?: ReadonlyArray<OpenCodeModel>;
+  readonly coldModels?: ReadonlyArray<OpenCodeModel>;
 }
 
 /** What the adapter asked of OpenCode, in order. */
@@ -71,6 +72,7 @@ export type FakeCall =
   | { readonly call: "setInstructions"; readonly text: string | null }
   | { readonly call: "reply"; readonly requestId: string; readonly reply: string; readonly message?: string }
   | { readonly call: "switchModel"; readonly model: string }
+  | { readonly call: "listColdModels"; readonly directory: string }
   | { readonly call: "addMcpServer"; readonly directory: string; readonly name: string; readonly url: string; readonly token: string }
   | { readonly call: "removeMcpServer"; readonly directory: string; readonly name: string };
 
@@ -133,6 +135,7 @@ export const makeFakeOpenCode = Effect.gen(function* () {
   /** The suffix each recorded session id last had, for `continues`. */
   const suffixes = new Map<string, string>();
   const replies = new Map<string, Deferred.Deferred<string>>();
+  const warmFolders = new Set<string>();
   /** What adding an MCP server reports; `failMcp` makes OpenCode refuse it. */
   let mcp: OpenCodeMcpStatus | "refused" = { _tag: "connected" };
 
@@ -370,7 +373,18 @@ export const makeFakeOpenCode = Effect.gen(function* () {
         note({ call: "reply", requestId: formId, reply: text });
         yield* Deferred.succeed(yield* replyFor(formId), text);
       }),
-    listModels: () => Effect.sync(() => [...sessions.values()][0]?.options.models ?? FAKE_MODELS),
+    listModels: (directory) =>
+      Effect.gen(function* () {
+        const options = [...sessions.values()][0]?.options;
+        if (options?.coldModels === undefined || warmFolders.has(directory)) return options?.models ?? FAKE_MODELS;
+        warmFolders.add(directory);
+        note({ call: "listColdModels", directory });
+        yield* PubSub.publish(hub, {
+          _tag: "event",
+          event: decodeEvent({ id: `evt_${directory}`, created: 0, type: "model.updated", location: { directory }, data: {} }),
+        });
+        return options.coldModels;
+      }),
     defaultModel: () => Effect.sync(() => [...sessions.values()][0]?.fixture.model ?? null),
     switchModel: (_sessionId, model) =>
       Effect.sync(() => {
@@ -442,6 +456,7 @@ export const makeFakeOpenCode = Effect.gen(function* () {
         sessions.clear();
         calls.length = 0;
         replies.clear();
+        warmFolders.clear();
         mcp = { _tag: "connected" };
         yield* add(fixture, directory, options);
       }),

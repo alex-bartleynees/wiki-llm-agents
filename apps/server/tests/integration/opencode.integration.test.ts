@@ -582,7 +582,9 @@ layer(App)("OpenCode provider", (it) => {
 
       const put = (model: string) =>
         HttpClient.execute(HttpClientRequest.put(`/api/threads/${thread.id}/model`).pipe(HttpClientRequest.bodyJsonUnsafe({ model })));
-      expect((yield* put("nobody/nothing")).status).toBe(400);
+      const unknown = yield* Effect.forkChild(put("nobody/nothing"));
+      while (unknown.pollUnsafe() === undefined) yield* TestClock.adjust("1 second");
+      expect((yield* Fiber.join(unknown)).status).toBe(400);
       const before = yield* put("anthropic/claude-sonnet-5-5").pipe(Effect.flatMap(decode(SetModelResponse)));
       expect(before.thread.model).toBe("anthropic/claude-sonnet-5-5");
 
@@ -597,6 +599,24 @@ layer(App)("OpenCode provider", (it) => {
       expect(fake.calls.at(-1)).toEqual({ call: "switchModel", model: "opencode/big-pickle" });
       const after = yield* HttpClient.get(`/api/threads/${thread.id}/models`).pipe(Effect.flatMap(decode(ListModelsResponse)));
       expect(after.current).toBe("opencode/big-pickle");
+    }),
+  );
+
+  it.effect("waits for a cold folder's models instead of answering with none", () =>
+    Effect.gen(function* () {
+      const { thread } = yield* setUp("multi-turn", { coldModels: [] });
+      const listed = yield* HttpClient.get(`/api/threads/${thread.id}/models`).pipe(Effect.flatMap(decode(ListModelsResponse)));
+      expect(listed.models.map((model) => model.id)).toEqual(FAKE_MODELS.map((model) => model.id));
+    }),
+  );
+
+  it.effect.each([{ loaded: [] }, { loaded: [FAKE_MODELS[0]!] }])("accepts a model a cold folder is still loading ($loaded.length loaded)", ({ loaded }) =>
+    Effect.gen(function* () {
+      const { thread } = yield* setUp("multi-turn", { coldModels: loaded });
+      const switched = yield* HttpClient.execute(
+        HttpClientRequest.put(`/api/threads/${thread.id}/model`).pipe(HttpClientRequest.bodyJsonUnsafe({ model: "anthropic/claude-sonnet-5-5" })),
+      );
+      expect(switched.status).toBe(200);
     }),
   );
 
@@ -812,6 +832,7 @@ layer(ProjectApp)("OpenCode in a project", (it) => {
       readonly reaching?: (folders: { readonly extra: string; readonly outside: string }) => string;
       readonly asking?: (folders: { readonly repo: string }) => { readonly action: string; readonly resources: ReadonlyArray<string> };
       readonly agentId?: string;
+      readonly coldModels?: PlayOptions["coldModels"];
     } = {},
   ) =>
     Effect.gen(function* () {
@@ -836,7 +857,7 @@ layer(ProjectApp)("OpenCode in a project", (it) => {
         })),
       };
       const fake = yield* Fake;
-      yield* fake.load(fixture, repo);
+      yield* fake.load(fixture, repo, options.coldModels === undefined ? {} : { coldModels: options.coldModels });
       const { thread } = yield* post(`/api/vaults/${project.vaultId}/threads`, {
         projectId: project.id,
         providerInstanceId: "opencode",
@@ -856,6 +877,18 @@ layer(ProjectApp)("OpenCode in a project", (it) => {
         expect(fake.calls).toContainEqual(expect.objectContaining({ call: "reply", reply: "once" }));
         expect(finishedOf(seen).outcome).toBe("completed");
       }
+    }),
+  );
+
+  it.effect("checks a chosen model in the folder its list came from", () =>
+    Effect.gen(function* () {
+      const { thread, fake } = yield* projectThread("multi-turn", { coldModels: [] });
+      const { models } = yield* HttpClient.get(`/api/threads/${thread.id}/models`).pipe(Effect.flatMap(decode(ListModelsResponse)));
+      const switched = yield* HttpClient.execute(
+        HttpClientRequest.put(`/api/threads/${thread.id}/model`).pipe(HttpClientRequest.bodyJsonUnsafe({ model: models[1]!.id })),
+      );
+      expect(switched.status).toBe(200);
+      expect(fake.calls.filter((call) => call.call === "listColdModels").map((call) => call.directory)).not.toContain(projectVault);
     }),
   );
 

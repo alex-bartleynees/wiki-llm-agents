@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ProviderModel } from "@wiki-agents/contracts/providers/model";
   import { errorMessage, isAbort } from "#lib/api/client.ts";
+  import Button from "#lib/ui/primitives/Button.svelte";
   import { listModels, setModel } from "./api.ts";
   import { openThread } from "./open-thread.svelte.ts";
 
@@ -9,7 +10,9 @@
   let models = $state<ReadonlyArray<ProviderModel>>([]);
   let current = $state<string | null>(null);
   let busy = $state(false);
-  let error = $state<string | undefined>(undefined);
+  let loading = $state(true);
+  let listError = $state<string | undefined>(undefined);
+  let switchError = $state<string | undefined>(undefined);
 
   /** When the list was last asked for, so hovering doesn't ask again straight away. */
   let fetchedAt = 0;
@@ -18,16 +21,21 @@
 
   const load = (id: string, signal?: AbortSignal) => {
     fetchedAt = Date.now();
+    loading = true;
     return listModels(id, signal).then(
       (response) => {
         if (id !== threadId) return;
+        loading = false;
+        listError = undefined;
+        if (response.models.length === 0 && models.length > 0) return;
         models = response.models;
         // Not while a switch is on its way: it would put back the old model.
         if (!busy) current = response.current;
-        error = undefined;
       },
       (failure) => {
-        if (!isAbort(failure) && id === threadId && models.length === 0) error = errorMessage(failure, "Couldn't list models");
+        if (isAbort(failure) || id !== threadId) return;
+        loading = false;
+        listError = errorMessage(failure, "Couldn't list models");
       },
     );
   };
@@ -35,7 +43,10 @@
   $effect(() => {
     const controller = new AbortController();
     models = [];
-    error = undefined;
+    current = null;
+    busy = false;
+    listError = undefined;
+    switchError = undefined;
     void load(threadId, controller.signal);
     return () => controller.abort();
   });
@@ -49,18 +60,20 @@
   };
 
   const choose = async (model: string) => {
+    const id = threadId;
     const previous = current;
     current = model;
     busy = true;
+    switchError = undefined;
     try {
-      const { thread } = await setModel(threadId, model);
+      const { thread } = await setModel(id, model);
       openThread.updated(thread);
-      error = undefined;
     } catch (failure) {
+      if (id !== threadId) return;
       current = previous;
-      error = errorMessage(failure, "Couldn't switch the model");
+      switchError = errorMessage(failure, "Couldn't switch the model");
     } finally {
-      busy = false;
+      if (id === threadId) busy = false;
     }
   };
 
@@ -68,9 +81,7 @@
   const sorted = $derived([...models].sort((a, b) => Number(b.free) - Number(a.free) || a.name.localeCompare(b.name)));
 </script>
 
-{#if error}
-  <span class="error mono" title={error}>Models unavailable</span>
-{:else if models.length > 0}
+{#if models.length > 0}
   <select
     class="mono"
     aria-label="Model"
@@ -88,6 +99,14 @@
       <option value={model.id}>{model.name}{model.free ? " · free" : ""}</option>
     {/each}
   </select>
+  {#if switchError}
+    <span class="status mono" role="alert" title={switchError}>Model not changed: {switchError}</span>
+  {/if}
+{:else if loading}
+  <span class="status mono" role="status">Loading models…</span>
+{:else}
+  <span class="status mono" role="status" title={listError}>{listError ? "Models unavailable" : "No models"}</span>
+  <Button size="small" aria-label="Retry loading models" onclick={() => void load(threadId)}>Retry</Button>
 {/if}
 
 <style>
@@ -103,8 +122,11 @@
     color: var(--ink-2);
     font-size: 11px;
   }
-  .error {
-    flex: 0 0 auto;
+  .status {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 11px;
     color: var(--ink-3);
   }

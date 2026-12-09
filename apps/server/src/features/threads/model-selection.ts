@@ -11,6 +11,6 @@ export class UnknownModel extends Data.TaggedError("UnknownModel")<{ readonly mo
 /** Validate before creating a thread/worktree or changing an existing thread. */
 export const validateModel = Effect.fn("validateModel")(function* (adapter: ProviderAdapter, cwd: string, model: string) {
   if (!adapter.capabilities.models) return yield* new UnknownModel({ model });
-  const offered = yield* adapter.listModels(cwd);
+  const offered = yield* adapter.listModels(cwd, model);
   if (!offered.models.some(entry => entry.id === model)) return yield* new UnknownModel({ model });
 });
