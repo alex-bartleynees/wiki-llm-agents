@@ -129,6 +129,16 @@ layer(TestApp)("vault MCP server", (it) => {
     }),
   );
 
+  it.effect("lists properties on every tool's arguments, even a tool that takes none, as Gemini refuses an object schema without them", () =>
+    Effect.gen(function* () {
+      const { mcp } = yield* setUp;
+      const { result } = yield* mcp.rpc("tools/list");
+      const tools = (result as { tools: ReadonlyArray<{ name: string; inputSchema: { properties?: unknown } }> }).tools;
+      for (const tool of tools) expect(tool.inputSchema.properties, tool.name).toBeTypeOf("object");
+      expect(tools.find((tool) => tool.name === "vault_status")?.inputSchema).toEqual({ type: "object", properties: {}, additionalProperties: false });
+    }),
+  );
+
   it.effect("rejects unknown arguments and out-of-range values with a message naming them", () =>
     Effect.gen(function* () {
       const { mcp } = yield* setUp;

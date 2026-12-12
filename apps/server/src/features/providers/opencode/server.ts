@@ -14,7 +14,7 @@ import { INSTRUCTIONS_KEY } from "./instructions.js";
  * The OpenCode releases the pinned client is checked against (live tests), by
  * `major.minor`; anything else is reported as unsupported before a turn can fail on it.
  */
-export const SUPPORTED_VERSIONS: ReadonlyArray<string> = ["2.2", "2.3", "2.4"];
+export const SUPPORTED_VERSIONS: ReadonlyArray<string> = ["2.2", "2.3", "2.4", "2.5"];
 
 export const isSupportedVersion = (version: string) => {
   const [major, minor] = version.replace(/^v/, "").split(".");

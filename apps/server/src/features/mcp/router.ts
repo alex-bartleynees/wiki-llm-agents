@@ -3,6 +3,7 @@ import { McpProtocol, McpServer } from "effect/ai";
 import { ThreadActors } from "../threads/thread-actors.js";
 import { ManagerThreadRegistrations } from "./manager-thread-toolkit.js";
 import { McpAuth } from "./auth.js";
+import { ListedProperties } from "./listed-properties.js";
 import { McpGateway } from "../mcp-gateway/gateway.js";
 import { SERVER_INSTRUCTIONS } from "./instructions.js";
 import { VaultToolkit, VaultToolkitLive } from "./toolkit.js";
@@ -42,5 +43,7 @@ export const mcpRouter = McpServer.layerHttp({
   instructions: SERVER_INSTRUCTIONS,
   path: MCP_PATH,
   protocols: [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26, McpProtocol.v2026_07_28],
-  registrations: Layer.mergeAll(McpServer.toolkit(VaultToolkit).pipe(Layer.provide(VaultToolkitLive)), GatewayRegistrations, ManagerThreadRegistrations),
+  registrations: Layer.mergeAll(McpServer.toolkit(VaultToolkit).pipe(Layer.provide(VaultToolkitLive)), GatewayRegistrations, ManagerThreadRegistrations).pipe(
+    Layer.provide(ListedProperties),
+  ),
 }).pipe(Layer.provide(McpAuth.layer));

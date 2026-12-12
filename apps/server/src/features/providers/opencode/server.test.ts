@@ -21,7 +21,8 @@ describe("isSupportedVersion", () => {
     ["v2.2.5", true],
     ["2.3.0", true],
     ["2.4.1", true],
-    ["2.5.0", false],
+    ["2.5.0", true],
+    ["2.6.0", false],
     ["1.19.5", false],
   ])("%s", (version, supported) => {
     expect(isSupportedVersion(version)).toBe(supported);
